@@ -19,6 +19,10 @@ class MutexLockWrapper {
   async release(): Promise<void> {
     this.lock.release();
   }
+
+  isLocked(): boolean {
+    return this.lock.isLocked();
+  }
 }
 
 export const memoryLock = {
@@ -27,6 +31,19 @@ export const memoryLock = {
     if (!lock) {
       lock = new MutexLockWrapper(timeout);
       memoryLocks.set(key, lock);
+    }
+    await lock.acquire();
+    return lock;
+  },
+  // Takes the lock only if it is free; never waits.
+  tryAcquire: async (key: string): Promise<Lock | null> => {
+    let lock = memoryLocks.get(key);
+    if (!lock) {
+      lock = new MutexLockWrapper();
+      memoryLocks.set(key, lock);
+    }
+    if (lock.isLocked()) {
+      return null;
     }
     await lock.acquire();
     return lock;
