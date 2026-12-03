@@ -1,5 +1,5 @@
 import Redis from 'ioredis';
-import RedLock from 'redlock';
+import RedLock, { ExecutionError, ResourceLockedError } from 'redlock';
 import { createRedisClient } from './cache/redis-connection';
 import { exceptionHandler } from './exception-handler';
 import { logger } from './logger';
@@ -66,6 +66,55 @@ const acquireLock = async ({
   }
 };
 
+// The lock library reports a held lock and a Redis failure with the same
+// error; what tells them apart is why each Redis client voted against.
+const isHeldByAnother = async (error: unknown): Promise<boolean> => {
+  if (!(error instanceof ExecutionError)) {
+    return false;
+  }
+  const attempts = await Promise.all(error.attempts);
+  const reasons = attempts.flatMap((attempt) => [
+    ...attempt.votesAgainst.values(),
+  ]);
+  return (
+    reasons.length > 0 &&
+    reasons.every((reason) => reason instanceof ResourceLockedError)
+  );
+};
+
+const tryAcquireRedisLock = async (
+  key: string,
+  timeout: number,
+): Promise<Lock | null> => {
+  try {
+    return await redLock.acquire([key], timeout, { retryCount: 0 });
+  } catch (e) {
+    if (await isHeldByAnother(e)) {
+      return null;
+    }
+    exceptionHandler.handle(Object.assign(e as Error, { key, timeout }));
+    throw e;
+  }
+};
+
+// Takes the lock if it is free and returns null if it is held; it never
+// waits. For work that should be skipped, not queued, while another run of
+// it is going. `timeout` is how long the lock lives if it is not released.
+const tryAcquireLock = async ({
+  key,
+  timeout = 3000,
+}: AcquireLockParams): Promise<Lock | null> => {
+  switch (queueMode) {
+    case QueueMode.REDIS:
+      return tryAcquireRedisLock(key, timeout);
+    case QueueMode.MEMORY:
+      return memoryLock.tryAcquire(key);
+    default:
+      throw new Error(`Unknown queue mode: ${queueMode}`);
+  }
+};
+
 export const distributedLock = {
   acquireLock,
+  tryAcquireLock,
 };
