@@ -84,7 +84,7 @@ async function getServiceNowParentTable(
   return undefined;
 }
 
-async function getServiceNowTableHierarchy(
+export async function getServiceNowTableHierarchy(
   auth: ServiceNowAuth,
   tableName: string,
 ): Promise<string[]> {
