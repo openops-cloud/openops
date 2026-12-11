@@ -255,7 +255,8 @@ jobs:
           - name: Worker
             file: worker.Dockerfile
             repository: openops-worker
-        platform: [amd64, arm64]
+        # PR environments run on Arm only, so PRs skip amd64 and the multi-arch manifest.
+        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64"]' || '["amd64", "arm64"]') }}
     name: Build ${{ matrix.target.name }} Image for ${{ matrix.platform }}
     needs: build
     runs-on: ${{ matrix.platform == 'amd64' && 'ubuntu-latest' || 'ubuntu-arm64' }}
@@ -334,7 +335,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
   create-manifest:
-    if: ${{ vars.ACR_NAME && github.actor != 'dependabot[bot]' }}
+    if: ${{ vars.ACR_NAME && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request' }}
     strategy:
       matrix:
         repository: [openops-app, openops-worker]
