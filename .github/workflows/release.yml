@@ -56,6 +56,20 @@ jobs:
           client-id: ${{ secrets.AZURE_ACR_RELEASE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      # PR builds tag <sha8> as an arm64-only image, which amd64 users cannot run.
+      - name: Check the image has amd64 and arm64
+        env:
+          SHA: ${{ github.sha }}
+          REPOSITORY: ${{ matrix.target.repository }}
+        run: |
+          SOURCE=${{ vars.ACR_LOGIN_SERVER }}/$REPOSITORY:${SHA::8}
+          ARCHITECTURES=$(az acr manifest show "$SOURCE" --query "manifests[].platform.architecture" --output tsv)
+          for ARCH in amd64 arm64; do
+            if ! grep -qx "$ARCH" <<< "$ARCHITECTURES"; then
+              echo "::error::$SOURCE has no $ARCH image. Release a commit built on main."
+              exit 1
+            fi
+          done
       - name: Import the image into the public ACR
         env:
           SHA: ${{ github.sha }}
