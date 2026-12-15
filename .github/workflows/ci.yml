@@ -315,10 +315,13 @@ jobs:
           platforms: linux/${{ matrix.platform }}
           provenance: false
           push: true
+          # Deploys look up the plain tags. create-manifest writes them on main; PRs have no manifest.
           tags: |
             ${{ env.REPOSITORY_URI }}:${{ env.SHORT_SHA }}-${{ matrix.platform }}
             ${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ env.SHORT_SHA }}-${{ matrix.platform }}
             ${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ matrix.platform }}
+            ${{ github.event_name == 'pull_request' && format('{0}:{1}', env.REPOSITORY_URI, env.SHORT_SHA) || '' }}
+            ${{ github.event_name == 'pull_request' && format('{0}:{1}', env.REPOSITORY_URI, env.SANITIZED_BRANCH) || '' }}
           cache-from: |
             type=registry,ref=${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ matrix.platform }}-cache
             type=registry,ref=${{ env.REPOSITORY_URI }}:main-${{ matrix.platform }}-cache
