@@ -204,8 +204,10 @@ export const userService = {
   },
 
   async getUserByEmail(email: string): Promise<User | null> {
-    const cleanedEmail = email.toLowerCase().trim();
-    return userRepo().findOneBy({ email: cleanedEmail });
+    return userRepo()
+      .createQueryBuilder()
+      .where('LOWER(email) = LOWER(:email)', { email: email.trim() })
+      .getOne();
   },
 
   async getByOrganizationAndEmail({
