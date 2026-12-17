@@ -255,7 +255,8 @@ jobs:
           - name: Worker
             file: worker.Dockerfile
             repository: openops-worker
-        platform: [amd64, arm64]
+        # PR environments run on Arm only, so PRs skip amd64 and the multi-arch manifest.
+        platform: ${{ fromJSON(github.event_name == 'pull_request' && '["arm64"]' || '["amd64", "arm64"]') }}
     name: Build ${{ matrix.target.name }} Image for ${{ matrix.platform }}
     needs: build
     runs-on: ${{ matrix.platform == 'amd64' && 'ubuntu-latest' || 'ubuntu-arm64' }}
@@ -314,10 +315,13 @@ jobs:
           platforms: linux/${{ matrix.platform }}
           provenance: false
           push: true
+          # Deploys look up the plain tags. create-manifest writes them on main; PRs have no manifest.
           tags: |
             ${{ env.REPOSITORY_URI }}:${{ env.SHORT_SHA }}-${{ matrix.platform }}
             ${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ env.SHORT_SHA }}-${{ matrix.platform }}
             ${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ matrix.platform }}
+            ${{ github.event_name == 'pull_request' && format('{0}:{1}', env.REPOSITORY_URI, env.SHORT_SHA) || '' }}
+            ${{ github.event_name == 'pull_request' && format('{0}:{1}', env.REPOSITORY_URI, env.SANITIZED_BRANCH) || '' }}
           cache-from: |
             type=registry,ref=${{ env.REPOSITORY_URI }}:${{ env.SANITIZED_BRANCH }}-${{ matrix.platform }}-cache
             type=registry,ref=${{ env.REPOSITORY_URI }}:main-${{ matrix.platform }}-cache
@@ -334,7 +338,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
   create-manifest:
-    if: ${{ vars.ACR_NAME && github.actor != 'dependabot[bot]' }}
+    if: ${{ vars.ACR_NAME && github.actor != 'dependabot[bot]' && github.event_name != 'pull_request' }}
     strategy:
       matrix:
         repository: [openops-app, openops-worker]
