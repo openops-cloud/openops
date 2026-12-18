@@ -196,7 +196,13 @@ export const requestActionMessageAction = createAction({
 
     // Undefined means the step paused again because the resume was meant for
     // another step; the buttons must stay until this one is answered.
-    if (result.isExpired !== undefined) {
+    // Channel messages are left as they are: editing them needs the
+    // ChannelMessage.ReadWrite permission, which requires tenant admin consent
+    // and is not requested by the connection.
+    if (
+      result.isExpired !== undefined &&
+      finalChatOrChannel.type === ChatTypes.CHAT
+    ) {
       await removeMessageButtons({
         accessToken: context.auth.access_token,
         chatOrChannel: finalChatOrChannel,

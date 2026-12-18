@@ -195,4 +195,18 @@ describe('microsoft teams requestActionMessageAction', () => {
     expect(context.run.pause).toHaveBeenCalled();
     expect(removeMessageButtonsMock).not.toHaveBeenCalled();
   });
+
+  test('leaves a channel message unchanged, since editing it needs a permission the connection does not have', async () => {
+    const context = buildResumeContext({ button: 'Dismiss', path: 'step_1' });
+    context.propsValue.chatOrChannel = {
+      id: 'channel-1',
+      teamId: 'team-1',
+      type: 'channel',
+    };
+
+    const result = await requestActionMessageAction.run(context);
+
+    expect(result).toMatchObject({ action: 'Dismiss', isExpired: false });
+    expect(removeMessageButtonsMock).not.toHaveBeenCalled();
+  });
 });

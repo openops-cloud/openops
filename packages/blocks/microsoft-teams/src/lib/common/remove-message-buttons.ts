@@ -59,7 +59,6 @@ export const removeMessageButtons = async ({
       });
   } catch (error) {
     // The action was already received, so a message that cannot be edited
-    // (for example a connection without permission to edit channel messages)
     // must not fail the step.
     logger.warn('Failed to remove the buttons from a Microsoft Teams message', {
       messageId: sentMessage.id,
