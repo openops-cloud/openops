@@ -20,6 +20,11 @@ jest.mock('../src/lib/common/send-chat-or-channel-message', () => ({
   sendChatOrChannelMessage: sendChatOrChannelMessageMock,
 }));
 
+const removeMessageButtonsMock = jest.fn().mockResolvedValue(undefined);
+jest.mock('../src/lib/common/remove-message-buttons', () => ({
+  removeMessageButtons: removeMessageButtonsMock,
+}));
+
 jest.mock('../src/lib/common/wait-for-interaction', () => ({
   waitForInteraction: jest.fn().mockResolvedValue({}),
 }));
@@ -48,6 +53,24 @@ function buildContext(extraAction: Record<string, unknown>): any {
       ({ queryParams }: any) =>
         `https://api.openops.com/v1/flow-runs/run-1/requests/pause-1?${new URLSearchParams(queryParams)}`,
     ),
+  };
+}
+
+function buildResumeContext(queryParams: Record<string, string>): any {
+  const pauseMetadata = { executionCorrelationId: 'pause-1' };
+  return {
+    ...buildContext({}),
+    executionType: ExecutionType.RESUME,
+    resumePayload: { queryParams },
+    run: { pauseId: 'pause-1', isTest: false, pause: jest.fn() },
+    store: {
+      put: jest.fn(),
+      get: jest.fn((key: string) =>
+        Promise.resolve(
+          key.startsWith('teamsMessage_') ? { id: 'message-1' } : pauseMetadata,
+        ),
+      ),
+    },
   };
 }
 
@@ -136,5 +159,40 @@ describe('microsoft teams requestActionMessageAction', () => {
       ),
     ).rejects.toThrow(/Invalid follow-up form/);
     expect(sendChatOrChannelMessageMock).not.toHaveBeenCalled();
+  });
+
+  test('removes the buttons and shows the selected action once a button is clicked', async () => {
+    const result = await requestActionMessageAction.run(
+      buildResumeContext({ button: 'Dismiss', path: 'step_1' }),
+    );
+
+    expect(result).toMatchObject({ action: 'Dismiss', isExpired: false });
+    expect(removeMessageButtonsMock).toHaveBeenCalledWith({
+      accessToken: 'token',
+      chatOrChannel: { id: 'chat-1', type: 'chat' },
+      sentMessage: { id: 'message-1' },
+      outcomeText: "✅ Action received: 'Dismiss'",
+    });
+  });
+
+  test('removes the buttons and shows that the message expired when nobody acted in time', async () => {
+    const result = await requestActionMessageAction.run(buildResumeContext({}));
+
+    expect(result).toMatchObject({ isExpired: true });
+    expect(removeMessageButtonsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sentMessage: { id: 'message-1' },
+        outcomeText: '❗ The time to act on this message has expired.',
+      }),
+    );
+  });
+
+  test('keeps the buttons when the resume was meant for another step', async () => {
+    const context = buildResumeContext({ button: 'Dismiss', path: 'step_9' });
+
+    await requestActionMessageAction.run(context);
+
+    expect(context.run.pause).toHaveBeenCalled();
+    expect(removeMessageButtonsMock).not.toHaveBeenCalled();
   });
 });
