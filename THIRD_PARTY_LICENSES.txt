@@ -15051,12 +15051,11 @@ The complete list of contributors can be found at:
 
 -----------
 
-The following npm packages may be included in this product:
+The following npm package may be included in this product:
 
- - nodemailer@10.1.4
  - nodemailer@10.6.7
 
-These packages each contain the following license:
+This package contains the following license:
 
 Copyright (c) 2011-2023 Andris Reinman
 
