@@ -29473,8 +29473,8 @@ SOFTWARE.
 The following npm packages may be included in this product:
 
  - undici-types@6.21.0
- - undici@6.29.1
- - undici@7.30.1
+ - undici@6.29.2
+ - undici@7.30.5
 
 These packages each contain the following license:
 
@@ -30047,8 +30047,8 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 The following npm packages may be included in this product:
 
- - react-router-dom@7.18.4
- - react-router@7.18.4
+ - react-router-dom@7.18.7
+ - react-router@7.18.7
 
 These packages each contain the following license:
 

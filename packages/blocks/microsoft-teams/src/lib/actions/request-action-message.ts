@@ -24,6 +24,7 @@ import {
 } from '../common/get-or-create-user-chat';
 import { microsoftTeamsAuth } from '../common/microsoft-teams-auth';
 import { onActionReceived } from '../common/on-action-received';
+import { removeMessageButtons } from '../common/remove-message-buttons';
 import { sendChatOrChannelMessage } from '../common/send-chat-or-channel-message';
 import { waitForInteraction } from '../common/wait-for-interaction';
 
@@ -187,10 +188,31 @@ export const requestActionMessageAction = createAction({
       );
     }
 
-    return await onActionReceived({
+    const result = await onActionReceived({
       messageObj,
       actions,
       context,
     });
+
+    // Undefined means the step paused again because the resume was meant for
+    // another step; the buttons must stay until this one is answered.
+    // Channel messages are left as they are: editing them needs the
+    // ChannelMessage.ReadWrite permission, which requires tenant admin consent
+    // and is not requested by the connection.
+    if (
+      result.isExpired !== undefined &&
+      finalChatOrChannel.type === ChatTypes.CHAT
+    ) {
+      await removeMessageButtons({
+        accessToken: context.auth.access_token,
+        chatOrChannel: finalChatOrChannel,
+        sentMessage: messageObj,
+        outcomeText: result.isExpired
+          ? '❗ The time to act on this message has expired.'
+          : `✅ Action received: '${result.action}'`,
+      });
+    }
+
+    return result;
   },
 });
