@@ -55,6 +55,10 @@ export type SystemJobDefinition<T extends SystemJobName> = {
   name: T;
   data: SystemJobData<T>;
   jobId?: string;
+  // The queue keeps every finished run unless told otherwise, and each
+  // upsert scans them all. A job that runs often sets this so its finished
+  // runs are dropped.
+  discardFinishedRuns?: boolean;
 };
 
 export type SystemJobHandler<T extends SystemJobName = SystemJobName> = (
