@@ -1,6 +1,13 @@
 import { distributedLock, logger } from '@openops/server-shared';
-import { FlowRunStatus } from '@openops/shared';
+import {
+  EngineHttpResponse,
+  FlowRunStatus,
+  isNil,
+  ProgressUpdateType,
+} from '@openops/shared';
+import { StatusCodes } from 'http-status-codes';
 import { flowRunService } from '../../flows/flow-run/flow-run-service';
+import { webhookResponseWatcher } from '../helper/webhook-response-watcher';
 
 // BullMQ fails a job with this reason when its lock lapsed and
 // maxStalledCount is 0, i.e. the worker holding it stopped renewing the lease.
@@ -24,12 +31,32 @@ const STATUSES_LEFT_BY_A_DEAD_WORKER = [
   FlowRunStatus.SCHEDULED,
 ];
 
+// The same reply the update-run route sends when a worker reports that a run
+// ended with an internal error.
+const INTERNAL_ERROR_WEBHOOK_RESPONSE: EngineHttpResponse = {
+  status: StatusCodes.INTERNAL_SERVER_ERROR,
+  body: {
+    message: 'An internal error has occurred',
+  },
+  headers: {},
+};
+
+// A run started through the synchronous webhook has a caller waiting for it.
+const PROGRESS_UPDATES_WITH_A_WAITING_CALLER = [
+  ProgressUpdateType.WEBHOOK_RESPONSE,
+  ProgressUpdateType.WEBHOOK_RESPONSE_ON_PAUSE,
+];
+
+type FailedOneTimeJobData = {
+  runId: string;
+  projectId: string;
+  synchronousHandlerId?: string | null;
+  progressUpdateType?: ProgressUpdateType;
+};
+
 type FailedOneTimeJob = {
   id?: string;
-  data: {
-    runId: string;
-    projectId: string;
-  };
+  data: FailedOneTimeJobData;
   failedReason: string;
   isFailed: () => Promise<boolean>;
   remove: () => Promise<void>;
@@ -88,7 +115,13 @@ async function handleFailedOneTimeJob(
     }
 
     if (job.failedReason === STALLED_JOB_REASON) {
-      await endRunOfDeadWorker(job.data.runId, job.data.projectId);
+      const runEnded = await endRunOfDeadWorker(
+        job.data.runId,
+        job.data.projectId,
+      );
+      if (runEnded) {
+        await replyToWaitingCaller(job.data);
+      }
     }
 
     await job.remove();
@@ -97,17 +130,21 @@ async function handleFailedOneTimeJob(
   }
 }
 
+/**
+ * Returns whether the run was ended here. It is not when a live worker left it
+ * paused or finished.
+ */
 async function endRunOfDeadWorker(
   runId: string,
   projectId: string,
-): Promise<void> {
+): Promise<boolean> {
   const flowRun = await flowRunService.getOneOrThrow({
     id: runId,
     projectId,
   });
 
   if (!STATUSES_LEFT_BY_A_DEAD_WORKER.includes(flowRun.status)) {
-    return;
+    return false;
   }
 
   logger.warn('Ending a run whose worker stopped renewing the job lease', {
@@ -115,7 +152,7 @@ async function endRunOfDeadWorker(
     status: flowRun.status,
   });
 
-  await flowRunService.updateStatus({
+  const endedRun = await flowRunService.updateStatus({
     flowRunId: runId,
     projectId,
     status: FlowRunStatus.INTERNAL_ERROR,
@@ -125,6 +162,42 @@ async function endRunOfDeadWorker(
     tags: flowRun.tags ?? [],
     duration: flowRun.duration,
   });
+
+  return !isNil(endedRun);
+}
+
+/**
+ * Answers the request that waits for the run on the synchronous webhook, such
+ * as the HTTP step of another flow. The dead worker would have sent this reply
+ * with the run's final status; without it the caller waits until its own
+ * timeout.
+ */
+async function replyToWaitingCaller({
+  runId,
+  synchronousHandlerId,
+  progressUpdateType,
+}: FailedOneTimeJobData): Promise<void> {
+  if (
+    isNil(synchronousHandlerId) ||
+    isNil(progressUpdateType) ||
+    !PROGRESS_UPDATES_WITH_A_WAITING_CALLER.includes(progressUpdateType)
+  ) {
+    return;
+  }
+
+  try {
+    await webhookResponseWatcher.publish(
+      runId,
+      synchronousHandlerId,
+      INTERNAL_ERROR_WEBHOOK_RESPONSE,
+    );
+  } catch (error) {
+    // The run is ended either way; the caller falls back to its own timeout.
+    logger.warn('Failed to reply to the caller waiting for an ended run', {
+      runId,
+      error,
+    });
+  }
 }
 
 /**

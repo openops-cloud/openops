@@ -1,4 +1,5 @@
-import { FlowRunStatus } from '@openops/shared';
+import { FlowRunStatus, ProgressUpdateType } from '@openops/shared';
+import { StatusCodes } from 'http-status-codes';
 import { flowRunService } from '../../../src/app/flows/flow-run/flow-run-service';
 import {
   FAILED_ONE_TIME_JOB_SWEEP_INTERVAL_MS,
@@ -9,6 +10,13 @@ import {
 
 const releaseLock = jest.fn();
 const acquireLock = jest.fn();
+const publishWebhookResponse = jest.fn();
+
+jest.mock('../../../src/app/workers/helper/webhook-response-watcher', () => ({
+  webhookResponseWatcher: {
+    publish: (...args: unknown[]): unknown => publishWebhookResponse(...args),
+  },
+}));
 
 jest.mock('@openops/server-shared', () => ({
   ...jest.requireActual('@openops/server-shared'),
@@ -34,7 +42,12 @@ const STALLED_REASON = 'job stalled more than allowable limit';
 
 type FailedJob = {
   id: string;
-  data: { runId: string; projectId: string };
+  data: {
+    runId: string;
+    projectId: string;
+    synchronousHandlerId?: string | null;
+    progressUpdateType?: ProgressUpdateType;
+  };
   failedReason: string;
   isFailed: jest.Mock;
   remove: jest.Mock;
@@ -79,6 +92,10 @@ describe('handleFailedOneTimeJobs', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     acquireLock.mockResolvedValue({ release: releaseLock });
+    publishWebhookResponse.mockResolvedValue(undefined);
+    (flowRunService.updateStatus as jest.Mock).mockResolvedValue({
+      id: 'run-1',
+    });
     runWithStatus(FlowRunStatus.RUNNING);
   });
 
@@ -128,6 +145,104 @@ describe('handleFailedOneTimeJobs', () => {
       expect(job.remove).toHaveBeenCalledTimes(1);
     },
   );
+
+  describe('a caller waiting for the run on the synchronous webhook', () => {
+    function syncJob(
+      progressUpdateType: ProgressUpdateType,
+      synchronousHandlerId: string | null = 'app-instance-1',
+    ): FailedJob {
+      return failedJob({
+        data: {
+          runId: 'run-1',
+          projectId: 'project-1',
+          synchronousHandlerId,
+          progressUpdateType,
+        },
+      });
+    }
+
+    it.each([
+      ProgressUpdateType.WEBHOOK_RESPONSE,
+      ProgressUpdateType.WEBHOOK_RESPONSE_ON_PAUSE,
+    ])(
+      'gets the internal error reply once the run is ended (%s)',
+      async (progressUpdateType) => {
+        const job = syncJob(progressUpdateType);
+
+        await handleFailedOneTimeJobs(queueWith(job));
+
+        expect(publishWebhookResponse).toHaveBeenCalledTimes(1);
+        expect(publishWebhookResponse).toHaveBeenCalledWith(
+          'run-1',
+          'app-instance-1',
+          {
+            status: StatusCodes.INTERNAL_SERVER_ERROR,
+            body: { message: 'An internal error has occurred' },
+            headers: {},
+          },
+        );
+        const updateOrder = (flowRunService.updateStatus as jest.Mock).mock
+          .invocationCallOrder[0];
+        const publishOrder = publishWebhookResponse.mock.invocationCallOrder[0];
+        expect(updateOrder).toBeLessThan(publishOrder);
+        expect(publishOrder).toBeLessThan(
+          job.remove.mock.invocationCallOrder[0],
+        );
+      },
+    );
+
+    it.each([ProgressUpdateType.NONE, ProgressUpdateType.TEST_FLOW])(
+      'gets no reply for a run that sends none when it ends (%s)',
+      async (progressUpdateType) => {
+        await handleFailedOneTimeJobs(queueWith(syncJob(progressUpdateType)));
+
+        expect(flowRunService.updateStatus).toHaveBeenCalledTimes(1);
+        expect(publishWebhookResponse).not.toHaveBeenCalled();
+      },
+    );
+
+    it('gets no reply when no app instance is holding a request for the run', async () => {
+      await handleFailedOneTimeJobs(
+        queueWith(syncJob(ProgressUpdateType.WEBHOOK_RESPONSE, null)),
+      );
+
+      expect(publishWebhookResponse).not.toHaveBeenCalled();
+    });
+
+    it.each([FlowRunStatus.PAUSED, FlowRunStatus.SUCCEEDED])(
+      'gets no reply from here when the run was left %s',
+      async (status) => {
+        runWithStatus(status);
+
+        await handleFailedOneTimeJobs(
+          queueWith(syncJob(ProgressUpdateType.WEBHOOK_RESPONSE)),
+        );
+
+        expect(publishWebhookResponse).not.toHaveBeenCalled();
+      },
+    );
+
+    it('gets no reply when the run reached a final state before it could be ended here', async () => {
+      (flowRunService.updateStatus as jest.Mock).mockResolvedValue(undefined);
+
+      await handleFailedOneTimeJobs(
+        queueWith(syncJob(ProgressUpdateType.WEBHOOK_RESPONSE)),
+      );
+
+      expect(publishWebhookResponse).not.toHaveBeenCalled();
+    });
+
+    it('does not keep the job when the reply cannot be sent', async () => {
+      publishWebhookResponse.mockRejectedValueOnce(new Error('redis down'));
+      const job = syncJob(ProgressUpdateType.WEBHOOK_RESPONSE);
+
+      await expect(
+        handleFailedOneTimeJobs(queueWith(job)),
+      ).resolves.toBeUndefined();
+
+      expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+  });
 
   it('removes a job that failed for another reason without touching its run', async () => {
     const job = failedJob({ failedReason: 'engine crashed' });
