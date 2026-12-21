@@ -42,10 +42,46 @@ const isSensitiveField = (key: string): boolean => {
   return SENSITIVE_PATTERNS.some((pattern) => lowerKey.includes(pattern));
 };
 
+// Checked by flag rather than with axios.isAxiosError so this package does not depend on axios.
+const isAxiosError = (value: any): boolean => value?.isAxiosError === true;
+
+/**
+ * Keeps what helps debug a failed HTTP call. The full error also carries the request body
+ * (as a serialised string the redaction patterns cannot see into), the raw request headers
+ * and the socket, so none of those are kept.
+ */
+const summarizeAxiosError = (error: any): Record<string, unknown> => ({
+  code: error.code,
+  method: error.config?.method,
+  url: error.config?.url,
+  status: error.response?.status,
+  statusText: error.response?.statusText,
+  responseData: error.response?.data,
+});
+
+/**
+ * Plain values set on the error itself, such as the requestId and flowRunId that enrichEvent
+ * adds. The isAxiosError flag is left out so redactSensitiveFields does not summarise the
+ * result again.
+ */
+const scalarFields = (
+  fields: Record<string, unknown>,
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, value]) =>
+        key !== 'isAxiosError' && (value === null || typeof value !== 'object'),
+    ),
+  );
+
 const redactSensitiveFields = (obj: any, visited = new WeakSet()): any => {
   try {
     if (obj === null || obj === undefined || typeof obj !== 'object') {
       return obj;
+    }
+
+    if (isAxiosError(obj)) {
+      return redactSensitiveFields(summarizeAxiosError(obj), visited);
     }
 
     if (visited.has(obj)) {
@@ -194,8 +230,11 @@ function extractErrorFields(
       stringify(redactSensitiveFields(value.error.params)),
     );
   } else if (context && Object.keys(context).length) {
+    const safeContext = isAxiosError(value)
+      ? { ...scalarFields(context), ...summarizeAxiosError(value) }
+      : context;
     eventData[errorKey + 'Context'] = redactSensitiveDataInString(
-      stringify(redactSensitiveFields(context)),
+      stringify(redactSensitiveFields(safeContext)),
     );
   }
 }
