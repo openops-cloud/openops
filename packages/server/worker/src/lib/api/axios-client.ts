@@ -84,10 +84,10 @@ export class AxiosClient {
       error,
       JSON.stringify({
         message,
+        // No request headers: they carry the worker or engine token, and this message gets logged.
         request: request && {
           method: request.method,
           url: request.path,
-          headers: request._header,
         },
         response: response && {
           status: response.status,

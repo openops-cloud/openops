@@ -1,4 +1,7 @@
 import { ApplicationError, ErrorCode } from '@openops/shared';
+import axios, { AxiosError, AxiosRequestConfig } from 'axios';
+import http from 'node:http';
+import { AddressInfo } from 'node:net';
 import { cleanLogEvent, maxFieldLength } from '../src/lib/logger/log-cleaner';
 
 // It's over 9000
@@ -594,6 +597,233 @@ describe('log-cleaner', () => {
         },
         level: 'info',
         message: 'Completed with an error',
+      });
+    });
+  });
+
+  describe('axios errors', () => {
+    const fakePassword = 'fake-password-value';
+    const fakeToken = 'fake-bearer-token-value';
+
+    let server: http.Server;
+    let baseUrl: string;
+
+    beforeAll(async () => {
+      server = http.createServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          response.statusCode = 500;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: 'internal', token: 'leaked' }));
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+
+    afterAll(async () => {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    });
+
+    const originalRedaction = process.env['OPS_LOG_REDACTION'];
+
+    beforeEach(() => {
+      process.env['OPS_LOG_REDACTION'] = 'true';
+    });
+
+    afterEach(() => {
+      if (originalRedaction === undefined) {
+        delete process.env['OPS_LOG_REDACTION'];
+      } else {
+        process.env['OPS_LOG_REDACTION'] = originalRedaction;
+      }
+    });
+
+    async function captureAxiosError(
+      config: AxiosRequestConfig,
+    ): Promise<AxiosError> {
+      try {
+        await axios.request(config);
+      } catch (error) {
+        return error as AxiosError;
+      }
+      throw new Error('Expected the request to fail');
+    }
+
+    async function getClosedPortUrl(): Promise<string> {
+      const closed = http.createServer();
+      await new Promise<void>((resolve) => closed.listen(0, resolve));
+      const { port } = closed.address() as AddressInfo;
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      return `http://127.0.0.1:${port}/security/login`;
+    }
+
+    it('should log a summary instead of the request body', async () => {
+      // Axios serialises the body to a JSON string on config.data before sending.
+      const error = await captureAxiosError({
+        method: 'POST',
+        url: `${baseUrl}/api/v1/authentication/token/generate`,
+        headers: { 'Content-Type': 'application/json' },
+        data: { username: 'someone@example.com', password: fakePassword },
+      });
+      expect(typeof error.config?.data).toBe('string');
+
+      const result = cleanLogEvent({
+        message: 'Failed to execute HTTP request.',
+        event: { error, status: error.response?.status },
+      });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toEqual({
+        code: 'ERR_BAD_RESPONSE',
+        method: 'post',
+        url: `${baseUrl}/api/v1/authentication/token/generate`,
+        status: 500,
+        statusText: 'Internal Server Error',
+        responseData: { error: 'internal', token: '[REDACTED]' },
+      });
+      expect(result.event.errorMessage).toBe(
+        'Request failed with status code 500',
+      );
+      expect(result.event.status).toBe(500);
+    });
+
+    it('should not log request headers', async () => {
+      const error = await captureAxiosError({
+        method: 'POST',
+        url: `${baseUrl}/resource`,
+        headers: { Authorization: `Bearer ${fakeToken}` },
+        data: { name: 'value' },
+      });
+
+      const result = cleanLogEvent({ message: 'm', event: { error } });
+
+      expect(JSON.stringify(result)).not.toContain(fakeToken);
+      expect(result.event.errorContext).not.toContain('_header');
+    });
+
+    it('should summarise an error without a response', async () => {
+      const url = await getClosedPortUrl();
+      const error = await captureAxiosError({
+        method: 'POST',
+        url,
+        data: { username: 'admin', password: fakePassword },
+      });
+
+      // Same shape as logger.error(error): the error itself is the event.
+      const result = cleanLogEvent({ message: undefined, event: error });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toEqual({
+        code: 'ECONNREFUSED',
+        method: 'post',
+        url,
+      });
+    });
+
+    it('should include the base URL when the client uses one', async () => {
+      const client = axios.create({ baseURL: baseUrl });
+      let error: AxiosError | undefined;
+      try {
+        await client.post('/v1/engine/execute', { password: fakePassword });
+      } catch (caught) {
+        error = caught as AxiosError;
+      }
+
+      const result = cleanLogEvent({ message: 'm', event: { error } });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toMatchObject({
+        baseURL: baseUrl,
+        url: '/v1/engine/execute',
+      });
+    });
+
+    it('should keep the fields the logger adds to the error itself', async () => {
+      const error = await captureAxiosError({
+        method: 'POST',
+        url: `${baseUrl}/resource`,
+        data: { password: fakePassword },
+      });
+      // enrichEvent copies request and flow context onto an Error before cleaning it.
+      Object.assign(error, { requestId: 'request-1', flowRunId: 'run-1' });
+
+      const result = cleanLogEvent({ message: 'm', event: error });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toEqual({
+        requestId: 'request-1',
+        flowRunId: 'run-1',
+        code: 'ERR_BAD_RESPONSE',
+        method: 'post',
+        url: `${baseUrl}/resource`,
+        status: 500,
+        statusText: 'Internal Server Error',
+        responseData: { error: 'internal', token: '[REDACTED]' },
+      });
+    });
+
+    it('should summarise an axios error nested inside another error', async () => {
+      const axiosError = await captureAxiosError({
+        method: 'POST',
+        url: `${baseUrl}/resource`,
+        headers: { Authorization: `Bearer ${fakeToken}` },
+        data: JSON.stringify({ password: fakePassword }),
+      });
+
+      // Mirrors HttpError in blocks-common, which keeps the AxiosError in _err.
+      class WrappingError extends Error {
+        constructor(private readonly _err: AxiosError) {
+          super('Wrapped');
+        }
+      }
+
+      const result = cleanLogEvent({
+        message: 'm',
+        event: new WrappingError(axiosError),
+      });
+
+      const serialised = JSON.stringify(result);
+      expect(serialised).not.toContain(fakeToken);
+      expect(serialised).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toEqual({
+        _err: {
+          message: 'Request failed with status code 500',
+          name: 'AxiosError',
+          code: 'ERR_BAD_RESPONSE',
+          method: 'post',
+          url: `${baseUrl}/resource`,
+          status: 500,
+          statusText: 'Internal Server Error',
+          responseData: { error: 'internal', token: '[REDACTED]' },
+        },
+      });
+    });
+
+    it('should summarise an axios error nested in a plain object', async () => {
+      const axiosError = await captureAxiosError({
+        method: 'PUT',
+        url: `${baseUrl}/resource`,
+        data: { password: fakePassword },
+      });
+
+      const result = cleanLogEvent({
+        message: 'm',
+        event: { details: { cause: axiosError } },
+      });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.details)).toEqual({
+        cause: {
+          message: 'Request failed with status code 500',
+          name: 'AxiosError',
+          code: 'ERR_BAD_RESPONSE',
+          method: 'put',
+          url: `${baseUrl}/resource`,
+          status: 500,
+          statusText: 'Internal Server Error',
+          responseData: { error: 'internal', token: '[REDACTED]' },
+        },
       });
     });
   });
