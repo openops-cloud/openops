@@ -1,4 +1,9 @@
-import { FlowRunStatus, ProgressUpdateType } from '@openops/shared';
+import {
+  ApplicationError,
+  ErrorCode,
+  FlowRunStatus,
+  ProgressUpdateType,
+} from '@openops/shared';
 import { StatusCodes } from 'http-status-codes';
 import { flowRunService } from '../../../src/app/flows/flow-run/flow-run-service';
 import {
@@ -242,6 +247,40 @@ describe('handleFailedOneTimeJobs', () => {
 
       expect(job.remove).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('removes a stalled job whose run no longer exists, such as the run of a deleted flow', async () => {
+    (flowRunService.getOneOrThrow as jest.Mock).mockRejectedValue(
+      new ApplicationError({
+        code: ErrorCode.FLOW_RUN_NOT_FOUND,
+        params: { id: 'run-1' },
+      }),
+    );
+    const job = failedJob({
+      data: {
+        runId: 'run-1',
+        projectId: 'project-1',
+        synchronousHandlerId: 'app-instance-1',
+        progressUpdateType: ProgressUpdateType.WEBHOOK_RESPONSE,
+      },
+    });
+
+    await handleFailedOneTimeJobs(queueWith(job));
+
+    expect(flowRunService.updateStatus).not.toHaveBeenCalled();
+    expect(publishWebhookResponse).not.toHaveBeenCalled();
+    expect(job.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the job for the next sweep when its run cannot be read for another reason', async () => {
+    (flowRunService.getOneOrThrow as jest.Mock).mockRejectedValue(
+      new Error('db down'),
+    );
+    const job = failedJob();
+
+    await handleFailedOneTimeJobs(queueWith(job));
+
+    expect(job.remove).not.toHaveBeenCalled();
   });
 
   it('removes a job that failed for another reason without touching its run', async () => {

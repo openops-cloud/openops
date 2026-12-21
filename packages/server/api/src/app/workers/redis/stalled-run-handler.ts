@@ -1,6 +1,9 @@
 import { distributedLock, logger } from '@openops/server-shared';
 import {
+  ApplicationError,
   EngineHttpResponse,
+  ErrorCode,
+  FlowRun,
   FlowRunStatus,
   isNil,
   ProgressUpdateType,
@@ -132,18 +135,18 @@ async function handleFailedOneTimeJob(
 
 /**
  * Returns whether the run was ended here. It is not when a live worker left it
- * paused or finished.
+ * paused or finished, or when the run no longer exists.
  */
 async function endRunOfDeadWorker(
   runId: string,
   projectId: string,
 ): Promise<boolean> {
-  const flowRun = await flowRunService.getOneOrThrow({
-    id: runId,
-    projectId,
-  });
+  const flowRun = await getRunIfItExists(runId, projectId);
 
-  if (!STATUSES_LEFT_BY_A_DEAD_WORKER.includes(flowRun.status)) {
+  if (
+    isNil(flowRun) ||
+    !STATUSES_LEFT_BY_A_DEAD_WORKER.includes(flowRun.status)
+  ) {
     return false;
   }
 
@@ -164,6 +167,26 @@ async function endRunOfDeadWorker(
   });
 
   return !isNil(endedRun);
+}
+
+// A run is deleted together with its flow. Its stalled job then has nothing to
+// end, and must still be removed instead of being tried again on every sweep.
+async function getRunIfItExists(
+  runId: string,
+  projectId: string,
+): Promise<FlowRun | undefined> {
+  try {
+    return await flowRunService.getOneOrThrow({ id: runId, projectId });
+  } catch (error) {
+    if (
+      error instanceof ApplicationError &&
+      error.error.code === ErrorCode.FLOW_RUN_NOT_FOUND
+    ) {
+      logger.info('The run of a stalled job no longer exists', { runId });
+      return undefined;
+    }
+    throw error;
+  }
 }
 
 /**
