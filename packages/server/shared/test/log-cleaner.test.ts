@@ -770,6 +770,8 @@ describe('log-cleaner', () => {
       expect(serialised).not.toContain(fakePassword);
       expect(JSON.parse(result.event.errorContext)).toEqual({
         _err: {
+          message: 'Request failed with status code 500',
+          name: 'AxiosError',
           code: 'ERR_BAD_RESPONSE',
           method: 'post',
           url: `${baseUrl}/resource`,
@@ -795,6 +797,8 @@ describe('log-cleaner', () => {
       expect(JSON.stringify(result)).not.toContain(fakePassword);
       expect(JSON.parse(result.event.details)).toEqual({
         cause: {
+          message: 'Request failed with status code 500',
+          name: 'AxiosError',
           code: 'ERR_BAD_RESPONSE',
           method: 'put',
           url: `${baseUrl}/resource`,

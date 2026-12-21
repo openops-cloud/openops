@@ -60,9 +60,9 @@ const summarizeAxiosError = (error: any): Record<string, unknown> => ({
 });
 
 /**
- * Plain values set on the error itself, such as the requestId and flowRunId that enrichEvent
- * adds. The isAxiosError flag is left out so redactSensitiveFields does not summarise the
- * result again.
+ * Plain values set on the error itself: its message and name when it is nested in another
+ * object, and the requestId and flowRunId that enrichEvent adds. The isAxiosError flag is left
+ * out so redactSensitiveFields does not summarise the result again.
  */
 const scalarFields = (
   fields: Record<string, unknown>,
@@ -81,7 +81,10 @@ const redactSensitiveFields = (obj: any, visited = new WeakSet()): any => {
     }
 
     if (isAxiosError(obj)) {
-      return redactSensitiveFields(summarizeAxiosError(obj), visited);
+      return redactSensitiveFields(
+        { ...scalarFields(obj), ...summarizeAxiosError(obj) },
+        visited,
+      );
     }
 
     if (visited.has(obj)) {
