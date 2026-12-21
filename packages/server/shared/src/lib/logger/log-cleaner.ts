@@ -53,6 +53,7 @@ const isAxiosError = (value: any): boolean => value?.isAxiosError === true;
 const summarizeAxiosError = (error: any): Record<string, unknown> => ({
   code: error.code,
   method: error.config?.method,
+  baseURL: error.config?.baseURL,
   url: error.config?.url,
   status: error.response?.status,
   statusText: error.response?.statusText,

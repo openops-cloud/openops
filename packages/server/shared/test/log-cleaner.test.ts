@@ -721,6 +721,24 @@ describe('log-cleaner', () => {
       });
     });
 
+    it('should include the base URL when the client uses one', async () => {
+      const client = axios.create({ baseURL: baseUrl });
+      let error: AxiosError | undefined;
+      try {
+        await client.post('/v1/engine/execute', { password: fakePassword });
+      } catch (caught) {
+        error = caught as AxiosError;
+      }
+
+      const result = cleanLogEvent({ message: 'm', event: { error } });
+
+      expect(JSON.stringify(result)).not.toContain(fakePassword);
+      expect(JSON.parse(result.event.errorContext)).toMatchObject({
+        baseURL: baseUrl,
+        url: '/v1/engine/execute',
+      });
+    });
+
     it('should keep the fields the logger adds to the error itself', async () => {
       const error = await captureAxiosError({
         method: 'POST',
