@@ -17,6 +17,7 @@ import { engineApiService, workerApiService } from './api/server-api.service';
 import { flowJobExecutor } from './executors/flow-job-executor';
 import { repeatingJobExecutor } from './executors/repeating-job-executor';
 import { webhookExecutor } from './executors/webhook-job-executor';
+import { startJobLeaseRenewal } from './job-lease';
 import { jobPoller } from './job-polling';
 
 const FLOW_WORKER_CONCURRENCY = system.getNumberOrThrow(
@@ -72,7 +73,12 @@ async function run<T extends QueueName>(queueName: T): Promise<void> {
       }
       const { data, engineToken: jobEngineToken } = job;
       engineToken = jobEngineToken;
-      await consumeJob(queueName, data, engineToken);
+      const stopLeaseRenewal = startJobLeaseRenewal(queueName, job);
+      try {
+        await consumeJob(queueName, data, engineToken);
+      } finally {
+        stopLeaseRenewal();
+      }
       await markJobAsCompleted(queueName, engineToken);
     } catch (e) {
       exceptionHandler.handle(e);

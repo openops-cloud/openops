@@ -5,6 +5,7 @@ import {
   JobStatus,
   logger,
   memoryLock,
+  ONE_TIME_JOB_LEASE_MS,
   QueueName,
   rejectedPromiseHandler,
 } from '@openops/server-shared';
@@ -72,6 +73,10 @@ export const redisConsumer: ConsumerManager = {
         await job.moveToCompleted({}, token, false);
         break;
       case JobStatus.FAILED:
+        // One-time jobs are queued to be kept when they fail, for jobs that
+        // stall. This failure was reported by a live worker, so the job needs
+        // no further handling and the queue removes it in the same step.
+        job.opts.removeOnFail = true;
         await job.moveToFailed(new Error(message), token, false);
         break;
     }
@@ -100,7 +105,7 @@ async function ensureWorkerExists(queueName: QueueName): Promise<Worker> {
     lockDuration,
     maxStalledCount: 0,
     drainDelay: 5,
-    stalledInterval: 30000,
+    stalledInterval: getStalledIntervalInMs(queueName),
   });
 
   await consumer[queueName].waitUntilReady();
@@ -113,8 +118,15 @@ function getLockDurationInMs(queueName: QueueName): number {
     case QueueName.WEBHOOK:
       return (60 + 60 * 3) * 1000;
     case QueueName.ONE_TIME:
+      // Long enough for a worker that never renews, such as one from before
+      // the lease existed. A worker that renews swaps it for the short lease.
       return (flowTimeoutSandbox + 60 * 3) * 1000;
     case QueueName.SCHEDULED:
       return (60 + 60 * 3) * 1000;
   }
+}
+
+function getStalledIntervalInMs(queueName: QueueName): number {
+  // Check one-time jobs often so a lapsed lease is noticed well within a minute.
+  return queueName === QueueName.ONE_TIME ? ONE_TIME_JOB_LEASE_MS / 2 : 30000;
 }

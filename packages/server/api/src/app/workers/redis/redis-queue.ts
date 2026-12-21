@@ -6,17 +6,14 @@ import {
   QueueName,
 } from '@openops/server-shared';
 import { ApplicationError, ErrorCode, isNil, OpenOpsId } from '@openops/shared';
-import { DefaultJobOptions, Queue } from 'bullmq';
+import { Queue } from 'bullmq';
 import { AddParams, JOB_PRIORITY, QueueManager } from '../queue/queue-manager';
 import { expiredFlowRunCleaner } from './flow-run-cleaner';
+import { getDefaultJobOptions } from './job-options';
 import { redisMigrations } from './redis-migration';
 import { redisRateLimiter } from './redis-rate-limiter';
+import { startFailedOneTimeJobSweep } from './stalled-run-handler';
 
-const defaultJobOptions: DefaultJobOptions = {
-  attempts: 0,
-  removeOnComplete: true,
-  removeOnFail: true,
-};
 const repeatingJobKey = (flowVersionId: OpenOpsId): string =>
   `openops:repeatJobKey:${flowVersionId}`;
 
@@ -41,6 +38,8 @@ export const redisQueue: QueueManager = {
 
     // TODO: Remove after redis cleanup
     await expiredFlowRunCleaner();
+
+    startFailedOneTimeJobSweep(await ensureQueueExists(QueueName.ONE_TIME));
   },
   async add(params): Promise<boolean> {
     const { type, data } = params;
@@ -159,7 +158,7 @@ async function ensureQueueExists(queueName: QueueName): Promise<Queue> {
   }
   bullMqGroups[queueName] = new Queue(queueName, {
     connection: createRedisClient(),
-    defaultJobOptions,
+    defaultJobOptions: getDefaultJobOptions(queueName),
   });
   await bullMqGroups[queueName].waitUntilReady();
   return bullMqGroups[queueName];
