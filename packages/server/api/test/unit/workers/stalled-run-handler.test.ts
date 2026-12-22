@@ -1,3 +1,4 @@
+import { logger } from '@openops/server-shared';
 import {
   ApplicationError,
   ErrorCode,
@@ -418,6 +419,67 @@ describe('handleFailedOneTimeJobs', () => {
     expect(first.remove).not.toHaveBeenCalled();
     expect(second.remove).toHaveBeenCalledTimes(1);
     expect(flowRunService.updateStatus).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('what the sweep logs', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    acquireLock.mockResolvedValue({ release: releaseLock });
+    publishWebhookResponse.mockResolvedValue(undefined);
+    (flowRunService.updateStatus as jest.Mock).mockResolvedValue({
+      id: 'run-1',
+    });
+  });
+
+  it('says which run it ends and for which job, under the field names other run logs use', async () => {
+    runWithStatus(FlowRunStatus.RUNNING);
+
+    await handleFailedOneTimeJobs(queueWith(failedJob()));
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Ending a run whose worker stopped renewing the job lease',
+      {
+        flowRunId: 'run-1',
+        projectId: 'project-1',
+        jobId: 'job-1',
+        status: FlowRunStatus.RUNNING,
+        jobHandedOutAt: new Date(JOB_HANDED_OUT_AT).toISOString(),
+      },
+    );
+  });
+
+  it('says so when it removes the stalled job of a run it does not end', async () => {
+    runWithStatus(FlowRunStatus.PAUSED);
+
+    await handleFailedOneTimeJobs(queueWith(failedJob()));
+
+    expect(logger.warn).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(
+      'Removing the stalled job of a run that is paused or finished',
+      {
+        flowRunId: 'run-1',
+        projectId: 'project-1',
+        jobId: 'job-1',
+        status: FlowRunStatus.PAUSED,
+      },
+    );
+  });
+
+  it('says so when it removes a job that failed without stalling', async () => {
+    await handleFailedOneTimeJobs(
+      queueWith(failedJob({ failedReason: 'engine crashed' })),
+    );
+
+    expect(logger.info).toHaveBeenCalledWith(
+      'Removing a failed one-time job that did not stall',
+      {
+        flowRunId: 'run-1',
+        projectId: 'project-1',
+        jobId: 'job-1',
+        failedReason: 'engine crashed',
+      },
+    );
   });
 });
 

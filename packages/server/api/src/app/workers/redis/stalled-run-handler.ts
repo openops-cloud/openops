@@ -119,15 +119,22 @@ async function handleFailedOneTimeJob(
       return;
     }
 
+    const jobContext: JobLogContext = {
+      flowRunId: job.data.runId,
+      projectId: job.data.projectId,
+      jobId,
+    };
+
     if (job.failedReason === STALLED_JOB_REASON) {
-      const runEnded = await endRunOfDeadWorker(
-        job.data.runId,
-        job.data.projectId,
-        job.processedOn,
-      );
+      const runEnded = await endRunOfDeadWorker(jobContext, job.processedOn);
       if (runEnded) {
-        await replyToWaitingCaller(job.data);
+        await replyToWaitingCaller(job.data, jobContext);
       }
+    } else {
+      logger.info('Removing a failed one-time job that did not stall', {
+        ...jobContext,
+        failedReason: job.failedReason,
+      });
     }
 
     await job.remove();
@@ -136,37 +143,56 @@ async function handleFailedOneTimeJob(
   }
 }
 
+// The fields every log line about a failed job carries. `flowRunId` is the name
+// the other run logs use, and `jobId` is what the worker logs for its lease.
+type JobLogContext = {
+  flowRunId: string;
+  projectId: string;
+  jobId: string;
+};
+
 /**
  * Returns whether the run was ended here. It is not when a live worker left it
  * paused or finished, when a later execution has taken the run over, or when
  * the run no longer exists.
  */
 async function endRunOfDeadWorker(
-  runId: string,
-  projectId: string,
+  jobContext: JobLogContext,
   jobHandedOutAt: number | undefined,
 ): Promise<boolean> {
-  const flowRun = await getRunIfItExists(runId, projectId);
+  const { flowRunId, projectId } = jobContext;
+  const flowRun = await getRunIfItExists(jobContext);
 
-  if (isNil(flowRun) || !STATUSES_LEFT_BY_A_DEAD_WORKER.has(flowRun.status)) {
+  if (isNil(flowRun)) {
+    return false;
+  }
+
+  if (!STATUSES_LEFT_BY_A_DEAD_WORKER.has(flowRun.status)) {
+    logger.info(
+      'Removing the stalled job of a run that is paused or finished',
+      { ...jobContext, status: flowRun.status },
+    );
     return false;
   }
 
   if (hasRunPausedSince(flowRun, jobHandedOutAt)) {
     logger.info('Not ending a run for a stalled job of an earlier execution', {
-      runId,
+      ...jobContext,
       status: flowRun.status,
     });
     return false;
   }
 
   logger.warn('Ending a run whose worker stopped renewing the job lease', {
-    runId,
+    ...jobContext,
     status: flowRun.status,
+    jobHandedOutAt: isNil(jobHandedOutAt)
+      ? undefined
+      : new Date(jobHandedOutAt).toISOString(),
   });
 
   const endedRun = await flowRunService.updateStatus({
-    flowRunId: runId,
+    flowRunId,
     projectId,
     status: FlowRunStatus.INTERNAL_ERROR,
     terminationReason: WORKER_LOST_REASON,
@@ -197,17 +223,19 @@ function hasRunPausedSince(
 // A run is deleted together with its flow. Its stalled job then has nothing to
 // end, and must still be removed instead of being tried again on every sweep.
 async function getRunIfItExists(
-  runId: string,
-  projectId: string,
+  jobContext: JobLogContext,
 ): Promise<FlowRun | undefined> {
   try {
-    return await flowRunService.getOneOrThrow({ id: runId, projectId });
+    return await flowRunService.getOneOrThrow({
+      id: jobContext.flowRunId,
+      projectId: jobContext.projectId,
+    });
   } catch (error) {
     if (
       error instanceof ApplicationError &&
       error.error.code === ErrorCode.FLOW_RUN_NOT_FOUND
     ) {
-      logger.info('The run of a stalled job no longer exists', { runId });
+      logger.info('The run of a stalled job no longer exists', jobContext);
       return undefined;
     }
     throw error;
@@ -220,11 +248,10 @@ async function getRunIfItExists(
  * with the run's final status; without it the caller waits until its own
  * timeout.
  */
-async function replyToWaitingCaller({
-  runId,
-  synchronousHandlerId,
-  progressUpdateType,
-}: FailedOneTimeJobData): Promise<void> {
+async function replyToWaitingCaller(
+  { runId, synchronousHandlerId, progressUpdateType }: FailedOneTimeJobData,
+  jobContext: JobLogContext,
+): Promise<void> {
   if (
     isNil(synchronousHandlerId) ||
     isNil(progressUpdateType) ||
@@ -242,7 +269,7 @@ async function replyToWaitingCaller({
   } catch (error) {
     // The run is ended either way; the caller falls back to its own timeout.
     logger.warn('Failed to reply to the caller waiting for an ended run', {
-      runId,
+      ...jobContext,
       error,
     });
   }
