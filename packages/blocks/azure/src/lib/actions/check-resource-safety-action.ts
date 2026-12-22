@@ -11,8 +11,6 @@ const AZURE_MANAGEMENT_ORIGIN = 'https://management.azure.com';
 const LOCKS_API_VERSION = '2020-05-01';
 const SQL_FAILOVER_GROUPS_API_VERSION = '2023-08-01';
 const LOCK_PROVIDER_SEGMENT = /\/providers\/Microsoft\.Authorization\/locks\//i;
-const ARM_SCOPE_PATTERN =
-  /^\/subscriptions\/[^/]+(?:\/resourceGroups\/[^/]+(?:\/providers\/[^/]+(?:\/[^/]+\/[^/]+)+)?)?$/i;
 const SQL_SERVER_PATTERN =
   /^(\/subscriptions\/[^/]+\/resourceGroups\/[^/]+\/providers\/Microsoft\.Sql\/servers\/[^/]+)(?:\/databases\/[^/]+)?$/i;
 
@@ -63,13 +61,41 @@ export interface ResourceSafetyCheckResult {
   reasons: string[];
 }
 
+function isValidArmScope(resourceId: string): boolean {
+  if (!resourceId.startsWith('/')) {
+    return false;
+  }
+  const segments = resourceId.slice(1).split('/');
+  if (
+    segments.length < 2 ||
+    segments[0].toLowerCase() !== 'subscriptions' ||
+    segments.some((segment) => segment.length === 0)
+  ) {
+    return false;
+  }
+  if (segments.length === 2) {
+    return true;
+  }
+  if (segments.length < 4 || segments[2].toLowerCase() !== 'resourcegroups') {
+    return false;
+  }
+  if (segments.length === 4) {
+    return true;
+  }
+  return (
+    segments.length >= 8 &&
+    segments[4].toLowerCase() === 'providers' &&
+    segments.length % 2 === 0
+  );
+}
+
 function normalizeResourceId(raw: string | undefined): string {
   const normalized = raw?.trim().replace(/\/+$/, '') ?? '';
   if (
     !normalized ||
     normalized.includes('..') ||
     /[?#\\\s]/.test(normalized) ||
-    !ARM_SCOPE_PATTERN.test(normalized)
+    !isValidArmScope(normalized)
   ) {
     throw new Error(
       'Invalid Azure resource ID. Provide a full ARM scope starting with /subscriptions/{subscriptionId}.',
