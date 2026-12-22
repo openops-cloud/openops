@@ -253,6 +253,7 @@ async function enrichEngineToken(
     data: job.data,
     id: job.id,
     engineToken,
+    queueToken: token,
   };
 }
 
