@@ -90,7 +90,12 @@ function isValidArmScope(resourceId: string): boolean {
 }
 
 function normalizeResourceId(raw: string | undefined): string {
-  const normalized = raw?.trim().replace(/\/+$/, '') ?? '';
+  const trimmed = raw?.trim() ?? '';
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] === '/') {
+    end -= 1;
+  }
+  const normalized = trimmed.slice(0, end);
   if (
     !normalized ||
     normalized.includes('..') ||
