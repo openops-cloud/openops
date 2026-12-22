@@ -60,6 +60,8 @@ type FailedOneTimeJobData = {
 type FailedOneTimeJob = {
   id?: string;
   data: FailedOneTimeJobData;
+  // When the queue handed the job to a worker, in milliseconds.
+  processedOn?: number;
   failedReason: string;
   isFailed: () => Promise<boolean>;
   remove: () => Promise<void>;
@@ -121,6 +123,7 @@ async function handleFailedOneTimeJob(
       const runEnded = await endRunOfDeadWorker(
         job.data.runId,
         job.data.projectId,
+        job.processedOn,
       );
       if (runEnded) {
         await replyToWaitingCaller(job.data);
@@ -135,15 +138,25 @@ async function handleFailedOneTimeJob(
 
 /**
  * Returns whether the run was ended here. It is not when a live worker left it
- * paused or finished, or when the run no longer exists.
+ * paused or finished, when a later execution has taken the run over, or when
+ * the run no longer exists.
  */
 async function endRunOfDeadWorker(
   runId: string,
   projectId: string,
+  jobHandedOutAt: number | undefined,
 ): Promise<boolean> {
   const flowRun = await getRunIfItExists(runId, projectId);
 
   if (isNil(flowRun) || !STATUSES_LEFT_BY_A_DEAD_WORKER.has(flowRun.status)) {
+    return false;
+  }
+
+  if (hasRunPausedSince(flowRun, jobHandedOutAt)) {
+    logger.info('Not ending a run for a stalled job of an earlier execution', {
+      runId,
+      status: flowRun.status,
+    });
     return false;
   }
 
@@ -164,6 +177,21 @@ async function endRunOfDeadWorker(
   });
 
   return !isNil(endedRun);
+}
+
+// A run records the time whenever it pauses or ends. A time after the job was
+// handed out means the job's own execution already reported a pause. If the run
+// is running again, a later execution resumed it, under a job of its own. The
+// stalled job was only never marked complete, and that run is not its to end.
+function hasRunPausedSince(
+  flowRun: FlowRun,
+  jobHandedOutAt: number | undefined,
+): boolean {
+  if (isNil(jobHandedOutAt) || isNil(flowRun.finishTime)) {
+    return false;
+  }
+
+  return new Date(flowRun.finishTime).getTime() > jobHandedOutAt;
 }
 
 // A run is deleted together with its flow. Its stalled job then has nothing to

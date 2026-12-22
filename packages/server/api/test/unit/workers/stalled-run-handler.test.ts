@@ -54,15 +54,23 @@ type FailedJob = {
     progressUpdateType?: ProgressUpdateType;
   };
   failedReason: string;
+  processedOn?: number;
   isFailed: jest.Mock;
   remove: jest.Mock;
 };
+
+const JOB_HANDED_OUT_AT = Date.parse('2026-12-22T10:00:00.000Z');
+
+function secondsAfterHandOut(seconds: number): string {
+  return new Date(JOB_HANDED_OUT_AT + seconds * 1000).toISOString();
+}
 
 function failedJob(overrides: Partial<FailedJob> = {}): FailedJob {
   return {
     id: 'job-1',
     data: { runId: 'run-1', projectId: 'project-1' },
     failedReason: STALLED_REASON,
+    processedOn: JOB_HANDED_OUT_AT,
     isFailed: jest.fn().mockResolvedValue(true),
     remove: jest.fn().mockResolvedValue(undefined),
     ...overrides,
@@ -83,10 +91,11 @@ function queueWith(...jobs: FailedJob[]): {
   };
 }
 
-function runWithStatus(status: FlowRunStatus): void {
+function runWithStatus(status: FlowRunStatus, finishTime?: string): void {
   (flowRunService.getOneOrThrow as jest.Mock).mockResolvedValue({
     id: 'run-1',
     status,
+    finishTime,
     tasks: 3,
     tags: ['campaign'],
     duration: 15000,
@@ -246,6 +255,56 @@ describe('handleFailedOneTimeJobs', () => {
       ).resolves.toBeUndefined();
 
       expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a run that paused and was resumed after the stalled job was handed out', () => {
+    it.each([FlowRunStatus.RUNNING, FlowRunStatus.SCHEDULED])(
+      'is left %s, because the job is from the execution that paused it and a later one runs it now',
+      async (status) => {
+        runWithStatus(status, secondsAfterHandOut(6));
+        const job = failedJob({
+          data: {
+            runId: 'run-1',
+            projectId: 'project-1',
+            synchronousHandlerId: 'app-instance-1',
+            progressUpdateType: ProgressUpdateType.WEBHOOK_RESPONSE,
+          },
+        });
+
+        await handleFailedOneTimeJobs(queueWith(job));
+
+        expect(flowRunService.updateStatus).not.toHaveBeenCalled();
+        expect(publishWebhookResponse).not.toHaveBeenCalled();
+        expect(job.remove).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('is ended when the stalled job is the execution that resumed it', async () => {
+      // The run paused before this job was handed out, so this job is the
+      // resume and nothing has reported for the run since.
+      runWithStatus(FlowRunStatus.RUNNING, secondsAfterHandOut(-20));
+      const job = failedJob();
+
+      await handleFailedOneTimeJobs(queueWith(job));
+
+      expect(flowRunService.updateStatus).toHaveBeenCalledTimes(1);
+      expect(flowRunService.updateStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          flowRunId: 'run-1',
+          status: FlowRunStatus.INTERNAL_ERROR,
+        }),
+      );
+      expect(job.remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('is ended when the queue does not say when the stalled job was handed out', async () => {
+      runWithStatus(FlowRunStatus.RUNNING, secondsAfterHandOut(6));
+      const job = failedJob({ processedOn: undefined });
+
+      await handleFailedOneTimeJobs(queueWith(job));
+
+      expect(flowRunService.updateStatus).toHaveBeenCalledTimes(1);
     });
   });
 
