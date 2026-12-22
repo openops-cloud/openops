@@ -29,10 +29,10 @@ const FAILED_JOB_LOCK_TIMEOUT_MS = 30_000;
 // A stalled job leaves its run in one of these states when the worker died.
 // Any other state was reported by a worker that was still alive: a paused run
 // waits for its resume, and a finished run is final.
-const STATUSES_LEFT_BY_A_DEAD_WORKER = [
+const STATUSES_LEFT_BY_A_DEAD_WORKER = new Set<FlowRunStatus>([
   FlowRunStatus.RUNNING,
   FlowRunStatus.SCHEDULED,
-];
+]);
 
 // The same reply the update-run route sends when a worker reports that a run
 // ended with an internal error.
@@ -45,10 +45,10 @@ const INTERNAL_ERROR_WEBHOOK_RESPONSE: EngineHttpResponse = {
 };
 
 // A run started through the synchronous webhook has a caller waiting for it.
-const PROGRESS_UPDATES_WITH_A_WAITING_CALLER = [
+const PROGRESS_UPDATES_WITH_A_WAITING_CALLER = new Set<ProgressUpdateType>([
   ProgressUpdateType.WEBHOOK_RESPONSE,
   ProgressUpdateType.WEBHOOK_RESPONSE_ON_PAUSE,
-];
+]);
 
 type FailedOneTimeJobData = {
   runId: string;
@@ -143,10 +143,7 @@ async function endRunOfDeadWorker(
 ): Promise<boolean> {
   const flowRun = await getRunIfItExists(runId, projectId);
 
-  if (
-    isNil(flowRun) ||
-    !STATUSES_LEFT_BY_A_DEAD_WORKER.includes(flowRun.status)
-  ) {
+  if (isNil(flowRun) || !STATUSES_LEFT_BY_A_DEAD_WORKER.has(flowRun.status)) {
     return false;
   }
 
@@ -203,7 +200,7 @@ async function replyToWaitingCaller({
   if (
     isNil(synchronousHandlerId) ||
     isNil(progressUpdateType) ||
-    !PROGRESS_UPDATES_WITH_A_WAITING_CALLER.includes(progressUpdateType)
+    !PROGRESS_UPDATES_WITH_A_WAITING_CALLER.has(progressUpdateType)
   ) {
     return;
   }
