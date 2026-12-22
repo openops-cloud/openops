@@ -40,11 +40,11 @@ export const UpdateJobRequest = Type.Object({
 export type UpdateJobRequest = Static<typeof UpdateJobRequest>;
 
 // While a worker runs a one-time job, it keeps the job's lock in Redis as a
-// short lease that it renews. When the worker dies the renewals stop, the lease
-// lapses and BullMQ fails the job, so its run is ended within about a minute
-// instead of staying RUNNING. The renew interval leaves room for two missed
-// renewals before the lease lapses.
-export const ONE_TIME_JOB_LEASE_MS = 30_000;
+// lease that it renews. When the worker dies the renewals stop, the lease
+// lapses and BullMQ fails the job, so its run is ended within about two minutes
+// instead of staying RUNNING. A live worker can miss renewals for up to 50
+// seconds, for example while Redis fails over, before it loses the lease.
+export const ONE_TIME_JOB_LEASE_MS = 60_000;
 export const ONE_TIME_JOB_LEASE_RENEW_INTERVAL_MS = 10_000;
 
 export const UpdateFailureCountRequest = Type.Union([

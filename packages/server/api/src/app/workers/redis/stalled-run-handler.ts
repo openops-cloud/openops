@@ -19,8 +19,8 @@ const STALLED_JOB_REASON = 'job stalled more than allowable limit';
 export const WORKER_LOST_REASON =
   'The worker running this workflow stopped responding';
 
-// The same pace as the stalled check that fails the jobs. A worker dying is
-// rare, so finding its jobs a few seconds sooner is not worth more reads.
+// A worker dying is rare, so finding its jobs a few seconds sooner is not
+// worth more reads.
 export const FAILED_ONE_TIME_JOB_SWEEP_INTERVAL_MS = 15_000;
 
 // Long enough to end one run; several app instances sweep the same queue.

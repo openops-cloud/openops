@@ -28,7 +28,7 @@ type LeasedJob = {
 };
 
 /**
- * Takes a short lease on a one-time job and keeps renewing it while this worker
+ * Takes a lease on a one-time job and keeps renewing it while this worker
  * runs the job. If the worker dies, the renewals stop, the lease lapses and the
  * API ends the run instead of leaving it RUNNING.
  *
@@ -82,7 +82,7 @@ export function startJobLeaseRenewal(
     renewing = true;
     renewLease()
       .catch((error) => {
-        // A single missed renewal is fine; the lease allows for two.
+        // A few missed renewals are fine; the lease outlasts several.
         logger.warn('Failed to renew the lease of a one-time job', {
           jobId: id,
           error,
@@ -95,7 +95,7 @@ export function startJobLeaseRenewal(
 
   const interval = setInterval(tick, ONE_TIME_JOB_LEASE_RENEW_INTERVAL_MS);
   // The job is handed out with a long lock. The first renewal swaps it for the
-  // short lease, so it must not wait for the first interval.
+  // lease, so it must not wait for the first interval.
   tick();
 
   return stop;

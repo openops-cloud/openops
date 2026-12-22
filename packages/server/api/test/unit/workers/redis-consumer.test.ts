@@ -44,7 +44,6 @@ jest.mock('../../../src/app/workers/redis/redis-rate-limiter', () => ({
 import {
   flowTimeoutSandbox,
   JobStatus,
-  ONE_TIME_JOB_LEASE_MS,
   QueueName,
 } from '@openops/server-shared';
 import { redisConsumer } from '../../../src/app/workers/redis/redis-consumer';
@@ -65,17 +64,12 @@ describe('redisConsumer', () => {
       );
     });
 
-    it('checks one-time jobs for a lapsed lease twice per lease, and the other queues as before', () => {
-      expect(workerInstances[QueueName.ONE_TIME].opts.stalledInterval).toBe(
-        ONE_TIME_JOB_LEASE_MS / 2,
-      );
-      expect(workerInstances[QueueName.WEBHOOK].opts.stalledInterval).toBe(
-        30000,
-      );
-      expect(workerInstances[QueueName.SCHEDULED].opts.stalledInterval).toBe(
-        30000,
-      );
-    });
+    it.each(Object.values(QueueName))(
+      'checks %s jobs for a lapsed lock every 30 seconds',
+      (queueName) => {
+        expect(workerInstances[queueName].opts.stalledInterval).toBe(30000);
+      },
+    );
   });
 
   describe('update', () => {

@@ -5,7 +5,6 @@ import {
   JobStatus,
   logger,
   memoryLock,
-  ONE_TIME_JOB_LEASE_MS,
   QueueName,
   rejectedPromiseHandler,
 } from '@openops/server-shared';
@@ -105,7 +104,7 @@ async function ensureWorkerExists(queueName: QueueName): Promise<Worker> {
     lockDuration,
     maxStalledCount: 0,
     drainDelay: 5,
-    stalledInterval: getStalledIntervalInMs(queueName),
+    stalledInterval: 30000,
   });
 
   await consumer[queueName].waitUntilReady();
@@ -119,14 +118,9 @@ function getLockDurationInMs(queueName: QueueName): number {
       return (60 + 60 * 3) * 1000;
     case QueueName.ONE_TIME:
       // Long enough for a worker that never renews, such as one from before
-      // the lease existed. A worker that renews swaps it for the short lease.
+      // the lease existed. A worker that renews swaps it for the lease.
       return (flowTimeoutSandbox + 60 * 3) * 1000;
     case QueueName.SCHEDULED:
       return (60 + 60 * 3) * 1000;
   }
-}
-
-function getStalledIntervalInMs(queueName: QueueName): number {
-  // Check one-time jobs often so a lapsed lease is noticed well within a minute.
-  return queueName === QueueName.ONE_TIME ? ONE_TIME_JOB_LEASE_MS / 2 : 30000;
 }
