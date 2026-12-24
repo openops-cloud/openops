@@ -17,7 +17,7 @@ function getDomain(url: string): string {
   let domain = url.split('//').pop();
 
   if (domain) {
-    domain = domain.split('/')[0];
+    domain = domain.split('/')[0].replace(/:\d+$/, '');
   } else {
     domain = '';
   }
