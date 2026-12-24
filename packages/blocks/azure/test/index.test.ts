@@ -12,7 +12,7 @@ import { azure } from '../src/index';
 
 describe('block declaration tests', () => {
   test('should return block with correct actions', () => {
-    expect(Object.keys(azure.actions()).length).toBe(4);
+    expect(Object.keys(azure.actions())).toHaveLength(5);
     expect(azure.actions()).toMatchObject({
       azure_cli: {
         name: 'azure_cli',
@@ -20,6 +20,10 @@ describe('block declaration tests', () => {
       },
       resource_graph_query: {
         name: 'resource_graph_query',
+        requireAuth: true,
+      },
+      check_resource_safety: {
+        name: 'check_resource_safety',
         requireAuth: true,
       },
       advisor: {
