@@ -16,6 +16,15 @@ export default {
         tsconfig: '<rootDir>/tsconfig.spec.json',
       },
     ],
+    // Compiles the ESM-only dependencies listed in jest.preset.js to CommonJS;
+    // transformIgnorePatterns keeps every other .js file untouched.
+    '^.+\\.js$': [
+      'ts-jest',
+      {
+        tsconfig: { allowJs: true, module: 'commonjs' },
+        isolatedModules: true,
+      },
+    ],
   },
   moduleFileExtensions: ['ts', 'js', 'html', 'json'],
   coverageDirectory: '../../../coverage/packages/server/api',
