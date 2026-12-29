@@ -120,26 +120,6 @@ updates:
           - 'minor'
           - 'patch'
 
-  - package-ecosystem: 'npm'
-    directory: '/e2e'
-    schedule:
-      interval: 'weekly'
-      day: 'monday'
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: ''
-    cooldown:
-      default-days: 5
-    groups:
-      e2e-security:
-        applies-to: security-updates
-        patterns:
-          - '*'
-      # The framework and its browser engine depend on each other's version.
-      e2e:
-        patterns:
-          - '*'
-
   # ---------------------------------------------------------------------------
   # Docker
   #
@@ -195,5 +175,28 @@ updates:
         patterns:
           - '*'
       actions:
+        patterns:
+          - '*'
+
+  # ---------------------------------------------------------------------------
+  # End-to-end tests: e2e/ has its own manifest and lockfile.
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: 'npm'
+    directory: '/e2e'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ''
+    cooldown:
+      default-days: 5
+    groups:
+      e2e-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      # The framework and its browser engine depend on each other's version.
+      e2e:
         patterns:
           - '*'

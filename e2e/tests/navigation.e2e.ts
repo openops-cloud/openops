@@ -6,6 +6,7 @@ import { expect } from 'e2e';
 type SidebarPage = {
   link: string;
   path: string;
+  title: string;
   heading: string;
   listApi?: string;
   expectLoaded: (screen: Screen, browser: Browser) => Promise<void>;
@@ -28,6 +29,7 @@ const sidebarPages: SidebarPage[] = [
   {
     link: 'Overview',
     path: '/',
+    title: 'Home',
     heading: 'Overview',
     // A user who never created a workflow sees templates in place of statistics.
     expectLoaded: async (screen) => {
@@ -42,6 +44,7 @@ const sidebarPages: SidebarPage[] = [
   {
     link: 'Workflows',
     path: '/flows',
+    title: 'Workflows',
     heading: 'Workflows',
     listApi: '/api/v1/flows?',
     expectLoaded: async (screen) => {
@@ -52,6 +55,7 @@ const sidebarPages: SidebarPage[] = [
   {
     link: 'Runs',
     path: '/runs',
+    title: 'Runs',
     heading: 'Workflow Runs',
     listApi: '/api/v1/flow-runs?',
     expectLoaded: async (screen) => {
@@ -62,6 +66,7 @@ const sidebarPages: SidebarPage[] = [
   {
     link: 'Connections',
     path: '/connections',
+    title: 'Connections',
     heading: 'Connections',
     listApi: '/api/v1/app-connections?',
     expectLoaded: async (screen) => {
@@ -72,6 +77,7 @@ const sidebarPages: SidebarPage[] = [
   {
     link: 'Tables',
     path: '/tables',
+    title: 'Tables',
     heading: 'Tables',
     expectLoaded: async (_screen, browser) => {
       const tables = browser.frameLocator('iframe[title="Tables"]');
@@ -82,7 +88,8 @@ const sidebarPages: SidebarPage[] = [
 ];
 
 describe('navigation', { session: 'admin', tags: ['smoke'] }, () => {
-  for (const { link, path, heading, listApi, expectLoaded } of sidebarPages) {
+  for (const page of sidebarPages) {
+    const { link, path, title, heading, listApi, expectLoaded } = page;
     test(`the ${link} link opens ${path} and loads its content`, async ({
       app,
       screen,
@@ -104,6 +111,7 @@ describe('navigation', { session: 'admin', tags: ['smoke'] }, () => {
       }
 
       await expect(browser).toHaveURL(toUrlPattern(app.baseUrl, path));
+      await expect(browser).toHaveTitle(new RegExp(`^${title} \\|`));
       await expect(
         screen.getByRole('heading', heading, { level: 1 }),
       ).toBeVisible();
@@ -124,16 +132,21 @@ describe('navigation', { session: 'admin', tags: ['smoke'] }, () => {
     ).toBeVisible();
   });
 
-  test('the settings page opens on the General tab', async ({
+  test('the settings link opens the General tab', async ({
     app,
     screen,
     browser,
   }) => {
-    await app.open('/settings');
+    await app.open('/');
+    await browser.locator('a[href="/settings"]').tap();
 
     await expect(browser).toHaveURL(
       toUrlPattern(app.baseUrl, '/settings/general'),
     );
+    await expect(browser).toHaveTitle(/^General \|/);
+    await expect(
+      screen.getByRole('heading', 'Settings', { level: 1 }),
+    ).toBeVisible();
     await expect(screen.getByRole('heading', 'General')).toBeVisible();
   });
 });

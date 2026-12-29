@@ -7,7 +7,8 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["e2e.config.ts", "tests/**/*.ts"]
+  "include": ["e2e.config.ts", "support/**/*.ts", "tests/**/*.ts"]
 }

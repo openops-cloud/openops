@@ -14,7 +14,7 @@ npm run browsers
 npm test
 ```
 
-`npm test -- --tag smoke` leaves out the test that builds a workflow.
+`npm test -- --tag smoke` runs only the tests that change no data.
 
 A failed test keeps a trace and a video in `.e2e/results`. The trace and the video can show the
 data on the page.
@@ -31,11 +31,16 @@ For an app that is not on localhost, set all of them:
 | `APPLICATION_PASSWORD` | Password of the user                       |
 | `E2E_ALLOW_REMOTE`     | `1` permits a URL that is not on localhost |
 
-The tests create and delete workflows. Do not run them on an environment with real data.
+The tests create and delete workflows and tables. Do not run them on an environment with real data.
 
 ## Write a test
 
 - A new installation has no workflows, runs or connections. A test must pass there, or create its
-  own data and delete it in a fixture, so that a failed test deletes it too.
+  own data and delete it in a fixture, so that a failed test deletes it too. `support/test.ts` has
+  fixtures for workflows and tables.
 - The app shows an empty table when a request fails. Check the API response too.
+- The builder saves a form a moment after the last change. Wait for that with `expectSavedInput`
+  before you test the step.
+- A test cannot reach a cloud account. The AWS test answers those requests in the browser, so it
+  checks the form and not AWS.
 - Tests for enterprise features do not belong in this folder.

@@ -46,6 +46,8 @@ export default {
     },
   ],
   credentials: { admin: { username, password } },
+  // On a busy computer the app fails to start the process that tests a step.
+  workers: process.env.CI ? 1 : 2,
   timeout: 180_000,
   actionTimeout: 20_000,
   assertionTimeout: 20_000,
