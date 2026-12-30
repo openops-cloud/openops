@@ -5,10 +5,7 @@
     "e2e": {
       "executor": "nx:run-commands",
       "options": {
-        "commands": [
-          "cp -uv packages/tests-e2e/.env.template packages/tests-e2e/.env",
-          "npx playwright test -c packages/tests-e2e/playwright.config.ts packages/tests-e2e/tests/*.spec.ts"
-        ]
+        "command": "npm --prefix e2e test"
       }
     }
   }

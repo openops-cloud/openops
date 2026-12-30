@@ -319,7 +319,6 @@
     "@nx/web": "23.3.0",
     "@nx/webpack": "23.3.0",
     "@nx/workspace": "23.3.0",
-    "@playwright/test": "1.65.1",
     "@storybook/addon-docs": "10.6.7",
     "@storybook/react-vite": "10.6.7",
     "@storybook/test-runner": "0.26.1",
