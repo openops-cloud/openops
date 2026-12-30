@@ -40,6 +40,7 @@ const ignores = [
   '**/cache/**',
   'deploy/**',
   'dev/**',
+  '**/.e2e/**',
   '.vscode/**',
   // Build and release tooling, not shipped code. No Nx project covers it, so
   // `nx lint` never reached it anyway; ignoring it here stops editors and bare

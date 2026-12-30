@@ -4,8 +4,8 @@ updates:
   # ---------------------------------------------------------------------------
   # npm
   #
-  # Only the root manifest declares dependencies; every packages/**/package.json
-  # is an Nx project stub, so "/" covers the whole monorepo.
+  # Only the root and e2e manifests declare dependencies; every
+  # packages/**/package.json is an Nx project stub, so "/" covers the monorepo.
   #
   # Groups are evaluated top-down and the first match wins, so families are
   # listed before the production/development catch-alls.
@@ -175,5 +175,28 @@ updates:
         patterns:
           - '*'
       actions:
+        patterns:
+          - '*'
+
+  # ---------------------------------------------------------------------------
+  # End-to-end tests: e2e/ has its own manifest and lockfile.
+  # ---------------------------------------------------------------------------
+  - package-ecosystem: 'npm'
+    directory: '/e2e'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ''
+    cooldown:
+      default-days: 5
+    groups:
+      e2e-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+      # The framework and its browser engine depend on each other's version.
+      e2e:
         patterns:
           - '*'
