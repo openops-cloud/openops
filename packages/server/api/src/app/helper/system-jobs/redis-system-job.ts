@@ -94,16 +94,22 @@ const addJobToQueue = async <T extends SystemJobName>({
   job,
   schedule,
 }: AddJobToQueueParams<T>): Promise<void> => {
-  const jobOptions = configureJobOptions({ schedule, jobId: job.jobId });
+  const jobOptions = configureJobOptions({
+    schedule,
+    jobId: job.jobId,
+    discardFinishedRuns: job.discardFinishedRuns,
+  });
   await systemJobsQueue.add(job.name, job.data, jobOptions);
 };
 
 const configureJobOptions = ({
   schedule,
   jobId,
+  discardFinishedRuns,
 }: {
   schedule: JobSchedule;
   jobId?: string;
+  discardFinishedRuns?: boolean;
 }): JobsOptions => {
   const config: JobsOptions = {};
 
@@ -125,6 +131,9 @@ const configureJobOptions = ({
   return {
     ...config,
     ...spreadIfDefined('jobId', jobId),
+    ...(discardFinishedRuns
+      ? { removeOnComplete: true, removeOnFail: true }
+      : {}),
   };
 };
 
