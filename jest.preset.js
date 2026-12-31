@@ -5,7 +5,12 @@ const nxPreset = require('@nx/jest/preset').default;
  * registry, so these have to be handed to the transformer instead of being
  * skipped along with the rest of node_modules.
  */
-const esmOnlyDependencies = ['@faker-js/faker', 'lodash-es', 'nanoid'];
+const esmOnlyDependencies = [
+  '@faker-js/faker',
+  'content-disposition',
+  'lodash-es',
+  'nanoid',
+];
 const esmOnlyDependencyGroup = esmOnlyDependencies.join('|');
 const esmOnlyDependencyPath = String.raw`node_modules[/\\](?:${esmOnlyDependencyGroup})[/\\]`;
 
@@ -23,7 +28,8 @@ module.exports = {
   snapshotFormat: { escapeString: true, printBasicPrototype: true },
   transformIgnorePatterns: [
     String.raw`^(?!.*${esmOnlyDependencyPath}).+\.js$`,
-    `node_modules/(?!(${esmOnlyDependencyGroup})/)`,
+    // Also matches nested copies, e.g. node_modules/@fastify/static/node_modules/content-disposition.
+    String.raw`^(?!.*${esmOnlyDependencyPath}).*node_modules[/\\]`,
   ],
   setupFilesAfterEnv: [__dirname + '/jest.setup.js'],
 };
